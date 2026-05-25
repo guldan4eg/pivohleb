@@ -4,9 +4,14 @@ import torch.optim as optim
 from torchvision import models
 
 
-def build_resnet50(num_classes=10, dropout=0.5):
+def build_resnet(num_classes=10, dropout=0.3, arch="resnet152"):
 
-    model = models.resnet50(weights="DEFAULT")
+    if arch == "resnet152":
+        model = models.resnet152(weights="DEFAULT")
+    elif arch == "resnet101":
+        model = models.resnet101(weights="DEFAULT")
+    else:
+        model = models.resnet50(weights="DEFAULT")
 
     # Freeze backbone
     for param in model.parameters():
@@ -15,8 +20,11 @@ def build_resnet50(num_classes=10, dropout=0.5):
     model_in_features = model.fc.in_features
 
     model.fc = nn.Sequential(
-        nn.Dropout(dropout),  # ← сильнее (было 0.5)
-        nn.Linear(model_in_features, num_classes)
+        nn.Linear(model_in_features, 512),
+        nn.BatchNorm1d(512),
+        nn.ReLU(),
+        nn.Dropout(dropout),
+        nn.Linear(512, num_classes)
     )
 
     return model
@@ -43,23 +51,23 @@ def unfreeze_model(model, unfreeze_depth):
     return model
 
 
-def create_optimizer(model):
+def create_optimizer(model, head_lr=5e-4, backbone_lr=4e-5, weight_decay=0.01):
 
     optimizer = torch.optim.AdamW(
         [
             {
                 "params": model.fc.parameters(),
-                "lr": 1e-3
+                "lr": head_lr
             },
             {
                 "params": [
                     p for n, p in model.named_parameters()
                     if "fc" not in n and p.requires_grad
                 ],
-                "lr": 1e-5
+                "lr": backbone_lr
             }
         ],
-        weight_decay=0.03
+        weight_decay=weight_decay
     )
 
     return optimizer

@@ -9,7 +9,8 @@ from prepare_dataset import (
 
 from transforms import (
     get_train_transform,
-    get_val_transform
+    get_val_transform,
+    get_tta_transforms
 )
 
 from datasets import (
@@ -17,7 +18,7 @@ from datasets import (
 )
 
 from model import (
-    build_resnet50,
+    build_resnet,
     create_optimizer,
     create_scheduler,
     create_loss,
@@ -32,7 +33,8 @@ from callbacks import (
 from train import train_model
 
 from evaluate import (
-    evaluate_test_set
+    evaluate_test_set,
+    evaluate_test_set_tta
 )
 
 from visualization import (
@@ -98,7 +100,7 @@ def main():
     # Model
     # --------------------
 
-    model = build_resnet50(NUM_CLASSES)
+    model = build_resnet(NUM_CLASSES, arch=ARCH)
 
     model = model.to(device)
 
@@ -106,11 +108,14 @@ def main():
 
     optimizer = create_optimizer(model)
 
-    scheduler = create_scheduler(optimizer, 20)
+    scheduler = create_scheduler(optimizer, EPOCHS)
 
     criterion = create_loss()
 
-    callbacks = [ModelCheckpoint("best_model.pt"), EarlyStopping(patience=5)]
+    callbacks = [
+        ModelCheckpoint("best_model.pt"),
+        EarlyStopping(patience=EARLY_STOPPING_PATIENCE)
+    ]
 
     # --------------------
     # Train
@@ -124,24 +129,42 @@ def main():
         scheduler=scheduler,
         criterion=criterion,
         device=device,
-        epochs=20,
-        callbacks=callbacks
+        epochs=EPOCHS,
+        callbacks=callbacks,
+        unfreeze_layer4_epoch=UNFREEZE_LAYER4_EPOCH,
+        unfreeze_layer3_epoch=UNFREEZE_LAYER3_EPOCH,
+        warmup_epochs=WARMUP_EPOCHS,
+        use_mixup=True
     )
 
     plot_history(history)
     print("\nLoading best model for test...")
     model.load_state_dict(torch.load("best_model.pt"))
     model = model.to(device)
+
     # --------------------
-    # Test
+    # Test (standard)
     # --------------------
     (images, preds, labels, test_acc) = evaluate_test_set(model, test_loader, device)
 
     class_names = SELECTED_CLASSES
 
-    plot_confusion_matrix( labels, preds, class_names)
+    print(f"\nStandard Test Accuracy: {test_acc:.4f}")
 
-    show_samples(images, labels, preds, class_names, correct=True)
+    # --------------------
+    # Test (TTA)
+    # --------------------
+    tta_transforms = get_tta_transforms(IMG_SIZE)
+
+    (images_tta, preds_tta, labels_tta, test_acc_tta) = evaluate_test_set_tta(
+        model, test_dataset, tta_transforms, device, BATCH_SIZE
+    )
+
+    print(f"TTA Test Accuracy: {test_acc_tta:.4f}")
+
+    plot_confusion_matrix(labels_tta, preds_tta, class_names)
+
+    show_samples(images_tta, labels_tta, preds_tta, class_names, correct=True)
 
 if __name__ == "__main__":
     main()
