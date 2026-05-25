@@ -6,6 +6,9 @@ from torch.utils.data import Dataset, DataLoader
 from PIL import Image
 
 
+MAX_PIXEL_SIDE = 2048
+
+
 class ArtDataset(Dataset):
     def __init__(self, data_dir, classes, transform=None):
 
@@ -54,8 +57,16 @@ class ArtDataset(Dataset):
         )
 
         try:
-            # PIL вместо OpenCV (Unicode-safe)
             image = Image.open(img_path).convert("RGB")
+
+            # Limit huge images to prevent OOM before transforms
+            w, h = image.size
+            if max(w, h) > MAX_PIXEL_SIDE:
+                scale = MAX_PIXEL_SIDE / max(w, h)
+                image = image.resize(
+                    (int(w * scale), int(h * scale)),
+                    Image.LANCZOS
+                )
 
             image = np.array(image)
 
@@ -66,10 +77,8 @@ class ArtDataset(Dataset):
 
         except Exception as e:
 
-            #НЕ рекурсия (это было опасно)
             print(f"[Dataset error] {img_path}: {e}")
 
-            # возвращаем следующий элемент безопасно
             new_idx = (idx + 1) % len(self)
             return self.__getitem__(new_idx)
 
